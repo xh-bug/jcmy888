@@ -37,7 +37,11 @@ const groupedRows = computed(() => {
     if (!map.has(ip)) map.set(ip, [])
     map.get(ip).push({ rec, index })
   })
-  return Array.from(map, ([ip, items]) => ({ ip, items }))
+  let serial = 0
+  return Array.from(map, ([ip, items]) => ({
+    ip,
+    items: items.map((item) => ({ ...item, serial: ++serial })),
+  }))
 })
 
 const stats = computed(() => {
@@ -249,11 +253,15 @@ function closeSaveDialog() {
   saveDialog.value.open = false
 }
 
-function removeAt(index) {
-  if (!window.confirm('确认移除第 ' + (index + 1) + ' 条记录？该操作会同步删除本地存储中的数据。')) return
+function removeAt(index, serial) {
+  if (!window.confirm('确认移除第 ' + serial + ' 条记录？该操作会同步删除本地存储中的数据。')) return
   records.value.splice(index, 1)
   const saved = persist()
   toast(saved ? '已移除，剩余 ' + records.value.length + ' 条' : '已从当前页面移除')
+}
+
+function saveStatus() {
+  if (!persist()) toast('状态已更新，但本地保存失败')
 }
 
 function cellClass(rec, field) {
@@ -440,7 +448,7 @@ onUnmounted(() => {
                   :key="item.index"
                   :class="{ 'row-dup': dedup.flags[item.index] && dedup.flags[item.index].dup, 'row-warn': !item.rec.ok && !(dedup.flags[item.index] && dedup.flags[item.index].dup) }"
                 >
-                  <td class="idx">{{ String(item.index + 1).padStart(2, '0') }}</td>
+                  <td class="idx">{{ String(item.serial).padStart(2, '0') }}</td>
                   <template v-for="f in FIELDS" :key="f.key">
                     <template v-if="f.key !== 'ip' || rowIdx === 0">
                       <td
@@ -507,13 +515,18 @@ onUnmounted(() => {
                   </template>
                   <td><span class="time">{{ fmtTime(item.rec.addedAt) }}</span></td>
                   <td>
-                    <span class="status" :class="item.rec.ok ? 'ok' : 'warn'" :title="item.rec.ok ? '' : item.rec.warnings.join('\n') + (item.rec.extra.length ? '\n多余内容：' + item.rec.extra.join(' | ') : '')">
-                      {{ item.rec.ok ? '正常' : '需留意' }}
-                    </span>
+                    <input
+                      v-model="item.rec.status"
+                      class="status-input"
+                      type="text"
+                      placeholder="填写状态"
+                      title="手动填写状态"
+                      @change="saveStatus"
+                    >
                     <span v-if="dedup.flags[item.index] && dedup.flags[item.index].dup" class="dup-tag" title="按当前去重依据与前面的记录重复；点击「清理重复」将移除本条">重复</span>
                     <span v-else-if="dedup.flags[item.index] && dedup.flags[item.index].inGroup && dedup.flags[item.index].keeper" class="keep-tag" title="同组中最早添加的一条，清理时保留">保留</span>
                   </td>
-                  <td><button type="button" class="mini" title="从本地存储中移除该条记录" @click="removeAt(item.index)">移除</button></td>
+                  <td><button type="button" class="mini" title="从本地存储中移除该条记录" @click="removeAt(item.index, item.serial)">移除</button></td>
                 </tr>
               </template>
             </tbody>
@@ -771,9 +784,12 @@ tbody tr.row-dup:hover { background: #ffecec; }
   box-shadow: 0 0 0 2px rgba(37,99,235,.12);
 }
 .region { display: inline-block; background: var(--primary-soft); color: var(--primary); border-radius: 5px; padding: 2px 9px; font-size: 12px; font-weight: 550; cursor: pointer; }
-.status { font-size: 11.5px; font-weight: 600; white-space: nowrap; }
-.status.ok { color: var(--ok); }
-.status.warn { color: var(--warn); }
+.status-input {
+  width: 110px; padding: 5px 7px; border: 1px solid var(--border-strong); border-radius: 5px;
+  font-size: 12px; color: var(--text); outline: none;
+}
+.status-input:focus { border-color: var(--primary); box-shadow: 0 0 0 2px rgba(37,99,235,.12); }
+.status-input::placeholder { color: var(--text-mute); }
 .dup-tag, .keep-tag {
   display: inline-block; margin-left: 6px; font-size: 10.5px; font-weight: 600;
   border-radius: 4px; padding: 1px 6px; white-space: nowrap;

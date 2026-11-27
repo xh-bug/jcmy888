@@ -217,6 +217,7 @@ export function loadRecords() {
         extra: Array.isArray(r.extra) ? r.extra : [],
         raw: String(r.raw || ''),
         addedAt: String(r.addedAt || ''),
+        status: String(r.status || ''),
         ok: !!r.ok,
       }
     })
@@ -252,6 +253,7 @@ export function appendRecords(records, parsed, manual) {
         }
       })
     }
+    r.status = String(r.status || '')
     records.push(r)
     added++
   })
