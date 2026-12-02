@@ -11,6 +11,12 @@ import {
 const router = useRouter()
 
 const records = ref(loadRecords())
+const tableFields = [
+  ...FIELDS.filter((f) => !['decodeUrl', 'region'].includes(f.key)),
+  { key: 'note', label: '备注' },
+  FIELDS.find((f) => f.key === 'region'),
+  FIELDS.find((f) => f.key === 'decodeUrl'),
+]
 const inputText = ref('')
 const importTextValue = ref('')
 const batchDevice = ref('')
@@ -264,6 +270,13 @@ function saveStatus() {
   if (!persist()) toast('状态已更新，但本地保存失败')
 }
 
+function saveNote(index) {
+  const rec = records.value[index]
+  if (!rec) return
+  rec.note = String(rec.note || '').trim()
+  toast(persist() ? '备注已保存到本地' : '备注已更新（本地保存失败）')
+}
+
 function cellClass(rec, field) {
   const v = rec.values[field.key]
   const masked = field.secret && !showSecrets.value
@@ -399,13 +412,13 @@ onUnmounted(() => {
             <button class="ghost" @click="clearImport">清空导入框</button>
             <input ref="fileInput" type="file" accept=".xlsx,.csv,.tsv,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,text/tab-separated-values" hidden @change="onFileChange">
           </div>
-          <p class="import-hint">兼容本工具导出的 xlsx（IP 合并单元格会自动还原）、八列 / 六列 CSV，以及「复制全部」的 TSV 文本。按表头名映射列，列顺序可乱；无表头时按固定列顺序解析。文件读取与解析均在本地完成，不会上传；重复记录按当前去重依据跳过。</p>
+          <p class="import-hint">兼容本工具导出的 xlsx（IP 合并单元格会自动还原）、CSV，以及「复制全部」的 TSV 文本；也支持旧版八列 / 六列 CSV。按表头名映射列，列顺序可乱；无表头时按固定列顺序解析。导入的备注会随记录保存在本地；文件读取与解析均在本地完成，不会上传；重复记录按当前去重依据跳过。</p>
         </div>
       </section>
 
       <section class="card">
         <div class="card-head">
-          <h2>累计记录<span class="hint">点击字段值复制；手机编号 / IP 点击可编辑</span></h2>
+          <h2>累计记录<span class="hint">点击字段值复制；手机编号 / IP / 备注可编辑</span></h2>
           <span class="hint">{{ metaText }}</span>
         </div>
         <div class="stats">
@@ -435,7 +448,7 @@ onUnmounted(() => {
             <thead>
               <tr>
                 <th>#</th>
-                <th v-for="f in FIELDS" :key="f.key" :class="{ manual: f.manual }">{{ f.label }}</th>
+                <th v-for="f in tableFields" :key="f.key" :class="{ manual: f.manual }">{{ f.label }}</th>
                 <th>添加时间</th>
                 <th>状态</th>
                 <th>操作</th>
@@ -449,7 +462,7 @@ onUnmounted(() => {
                   :class="{ 'row-dup': dedup.flags[item.index] && dedup.flags[item.index].dup, 'row-warn': !item.rec.ok && !(dedup.flags[item.index] && dedup.flags[item.index].dup) }"
                 >
                   <td class="idx">{{ String(item.serial).padStart(2, '0') }}</td>
-                  <template v-for="f in FIELDS" :key="f.key">
+                  <template v-for="f in tableFields" :key="f.key">
                     <template v-if="f.key !== 'ip' || rowIdx === 0">
                       <td
                         v-if="f.key === 'ip'"
@@ -486,10 +499,20 @@ onUnmounted(() => {
                         <span
                           v-else
                           class="cell manual"
-                          :class="{ empty: !item.rec.values[f.key] }"
+                          :class="{ empty: !item.rec.values[f.key], 'device-id-cell': f.key === 'deviceId' }"
                           :title="item.rec.values[f.key] ? '点击修改' + f.label : '点击填写' + f.label"
                           @click="startEdit(item.index, f.key)"
                         >{{ item.rec.values[f.key] || '点击填写' }}</span>
+                      </td>
+                      <td v-else-if="f.key === 'note'">
+                        <input
+                          v-model="item.rec.note"
+                          class="note-input"
+                          type="text"
+                          placeholder="填写备注"
+                          title="填写备注并在离开输入框时保存"
+                          @change="saveNote(item.index)"
+                        >
                       </td>
                       <td v-else-if="f.key === 'region'" class="nowrap-cell">
                         <span v-if="item.rec.values[f.key]" class="region" @click="onCellClick(item.rec, f)">{{ item.rec.values[f.key] }}</span>
@@ -552,8 +575,8 @@ onUnmounted(() => {
             <ul>
               <li>去重依据同时作用于「追加 / 导入时自动跳过」与「手动清理重复」，切换后立即重新标记，设置保存在本地。</li>
               <li>重复行以浅红底色标出，第 2 条及之后标「重复」，每组第 1 条标「保留」；清理时每组只保留最早添加的一条。</li>
-              <li>导入支持 xlsx（IP 合并单元格自动还原）、八列 / 六列 CSV 与 TSV，按表头名映射，导入即回显并写入本地存储。</li>
-              <li>导出为 xlsx（IP 在第一列并合并相同项）/ 复制 TSV 按八列顺序输出；手动字段可在表格中逐条编辑，旧记录缺少时自动补空值。</li>
+              <li>导入支持 xlsx（IP 合并单元格自动还原）、旧版八列 / 六列 CSV 与 TSV，按表头名映射，导入即回显并写入本地存储，备注也会保留。</li>
+              <li>导出为 xlsx（IP 在第一列并合并相同项）/ CSV / 复制 TSV，均包含八个数据字段和备注；手动字段及备注可在表格中逐条编辑，旧记录缺少时自动补空值。</li>
             </ul>
           </div>
           <div class="note">
@@ -770,6 +793,7 @@ tbody tr.row-dup:hover { background: #ffecec; }
 .cell.link { max-width: 310px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 .cell.manual { border-bottom: 1px dashed var(--border-strong); border-radius: 0; color: var(--text); }
 .cell.manual.empty { color: var(--text-mute); font-family: var(--sans); }
+.cell.manual.device-id-cell:not(.empty) { color: #eab308; }
 .ip-cell { min-width: 320px; }
 .ip-cell .inline-edit { width: 280px; }
 .ip-group-cell { vertical-align: middle; }
@@ -788,6 +812,11 @@ tbody tr.row-dup:hover { background: #ffecec; }
   width: 110px; padding: 5px 7px; border: 1px solid var(--border-strong); border-radius: 5px;
   font-size: 12px; color: var(--text); outline: none;
 }
+.note-input {
+  width: 180px; padding: 5px 7px; border: 1px solid var(--border-strong); border-radius: 5px;
+  font-size: 12px; color: var(--text); outline: none;
+}
+.note-input:focus { border-color: var(--primary); box-shadow: 0 0 0 2px rgba(37,99,235,.12); }
 .status-input:focus { border-color: var(--primary); box-shadow: 0 0 0 2px rgba(37,99,235,.12); }
 .status-input::placeholder { color: var(--text-mute); }
 .dup-tag, .keep-tag {

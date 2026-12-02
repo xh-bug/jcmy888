@@ -15,6 +15,8 @@ export const FIELDS = [
 ]
 
 export const MANUAL_COUNT = 2
+const NOTE_KEY = 'note'
+const NOTE_LABEL = '备注'
 
 export const SAMPLE = 'geovauyge97----Tt83#Njr925----GeovannyBergstromrdi@outlook.com----bsikjqcsr336----[https://tk.jiuhangapi.top/m#GeovannyBergstromrdi@outlook.com/CpHEei3lFvP9i91fJAELhyVfouw1vV1v----](https://tk.jiuhangapi.top/m#GeovannyBergstromrdi@outlook.com/CpHEei3lFvP9i91fJAELhyVfouw1vV1v----)墨西哥'
 
@@ -124,6 +126,7 @@ export function parseLine(raw) {
 
   return {
     values,
+    note: '',
     warnings,
     extra: parts.slice(6),
     raw: original,
@@ -213,6 +216,7 @@ export function loadRecords() {
       })
       return {
         values,
+        note: r.note == null ? '' : String(r.note),
         warnings: Array.isArray(r.warnings) ? r.warnings : [],
         extra: Array.isArray(r.extra) ? r.extra : [],
         raw: String(r.raw || ''),
@@ -254,6 +258,7 @@ export function appendRecords(records, parsed, manual) {
       })
     }
     r.status = String(r.status || '')
+    r.note = String(r.note || '')
     records.push(r)
     added++
   })
@@ -276,6 +281,7 @@ const ALIAS = {
   '邮箱密码': 'emailPassword',
   '邮箱解码链接': 'decodeUrl', '解码链接': 'decodeUrl', '链接': 'decodeUrl',
   '地区': 'region',
+  '备注': NOTE_KEY,
 }
 const HEADER_MAP = (function () {
   const m = {}
@@ -369,6 +375,9 @@ export function parseImport(text) {
 
     out.push({
       values,
+      note: headerMap && headerMap[NOTE_KEY] !== undefined
+        ? String(cells[headerMap[NOTE_KEY]] || '').trim()
+        : '',
       warnings,
       extra: [],
       raw: cells.join(parsed.delim),
@@ -388,15 +397,15 @@ export function importText(records, text) {
 }
 
 export function toTSV(records) {
-  const lines = [FIELDS.map((f) => f.label).join('\t')]
-  records.forEach((r) => lines.push(FIELDS.map((f) => r.values[f.key]).join('\t')))
+  const lines = [FIELDS.map((f) => f.label).concat(NOTE_LABEL).join('\t')]
+  records.forEach((r) => lines.push(FIELDS.map((f) => r.values[f.key]).concat(r.note || '').join('\t')))
   return lines.join('\n')
 }
 
 export function toCSV(records) {
   const esc = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'
-  const lines = [FIELDS.map((f) => esc(f.label)).join(',')]
-  records.forEach((r) => lines.push(FIELDS.map((f) => esc(r.values[f.key])).join(',')))
+  const lines = [FIELDS.map((f) => esc(f.label)).concat(esc(NOTE_LABEL)).join(',')]
+  records.forEach((r) => lines.push(FIELDS.map((f) => esc(r.values[f.key])).concat(esc(r.note)).join(',')))
   return '\ufeff' + lines.join('\r\n')
 }
 
@@ -415,13 +424,14 @@ export function toCSVMergedIP(records) {
     groups.get(ip).push(r)
   })
 
-  const lines = [exportFields.map((f) => esc(f.label)).join(',')]
+  const lines = [exportFields.map((f) => esc(f.label)).concat(esc(NOTE_LABEL)).join(',')]
   groups.forEach((group) => {
     group.forEach((r, idx) => {
       const values = exportFields.map((f) => {
         const v = f.key === 'ip' && idx > 0 ? '' : r.values[f.key]
         return esc(v)
       })
+      values.push(esc(r.note))
       lines.push(values.join(','))
     })
   })
@@ -431,7 +441,7 @@ export function toCSVMergedIP(records) {
 // 导出 xlsx：IP 在第一列，相同 IP 合并单元格，手机编号第二列
 export function toXlsxMergedIP(records) {
   const exportKeys = ['ip', 'deviceId', 'account', 'password', 'email', 'emailPassword', 'decodeUrl', 'region']
-  const labels = exportKeys.map((key) => FIELDS.find((f) => f.key === key).label)
+  const labels = exportKeys.map((key) => FIELDS.find((f) => f.key === key).label).concat(NOTE_LABEL)
 
   const groups = new Map()
   records.forEach((r) => {
@@ -446,7 +456,7 @@ export function toXlsxMergedIP(records) {
 
   groups.forEach((group) => {
     group.forEach((r, idx) => {
-      aoa.push(exportKeys.map((key) => (key === 'ip' && idx > 0 ? null : (r.values[key] || ''))))
+      aoa.push(exportKeys.map((key) => (key === 'ip' && idx > 0 ? null : (r.values[key] || ''))).concat(r.note || ''))
     })
     if (group.length > 1) {
       merges.push({ s: { r: rowIndex, c: 0 }, e: { r: rowIndex + group.length - 1, c: 0 } })
@@ -458,7 +468,7 @@ export function toXlsxMergedIP(records) {
   sheet['!merges'] = merges
   sheet['!cols'] = [
     { wch: 18 }, { wch: 14 }, { wch: 20 }, { wch: 18 },
-    { wch: 34 }, { wch: 20 }, { wch: 50 }, { wch: 14 },
+    { wch: 34 }, { wch: 20 }, { wch: 50 }, { wch: 14 }, { wch: 24 },
   ]
   const book = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(book, sheet, '账号数据')
@@ -533,6 +543,9 @@ export function parseXlsx(buffer) {
     if (!headerMap && cells.length < 6) warnings.push('列数不足：仅 ' + cells.length + ' 列')
     out.push({
       values,
+      note: headerMap && headerMap[NOTE_KEY] !== undefined
+        ? String(cells[headerMap[NOTE_KEY]] == null ? '' : cells[headerMap[NOTE_KEY]]).trim()
+        : '',
       warnings,
       extra: [],
       raw: cells.join('\t'),
