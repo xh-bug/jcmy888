@@ -7,6 +7,7 @@ const router = createRouter({
   routes: [
     { path: '/', name: 'home', component: Home },
     { path: '/account', name: 'account', component: () => import('../views/AccountParser.vue') },
+    { path: '/account2', name: 'account2', component: () => import('../views/AccountParser2.vue') },
   ],
   scrollBehavior() {
     return { top: 0 }

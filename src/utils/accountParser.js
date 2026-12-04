@@ -35,7 +35,14 @@ export const DEDUP_MODES = [
   { id: 'raw', label: '整行原始内容', keys: [] },
 ]
 
+export const ACCOUNT_EMAIL_DEDUP_MODE = {
+  id: 'accountEmail',
+  label: '账号 + 邮箱账号',
+  keys: ['account', 'email'],
+}
+
 export function findMode(id) {
+  if (id === ACCOUNT_EMAIL_DEDUP_MODE.id) return ACCOUNT_EMAIL_DEDUP_MODE
   return DEDUP_MODES.find((m) => m.id === id) || DEDUP_MODES[0]
 }
 
@@ -171,6 +178,11 @@ export function dedupKey(rec, modeId) {
   const mode = findMode(modeId)
   const v = (rec && rec.values) || {}
   if (mode.id === 'raw') return 'RAW:' + (rec.raw || '')
+  if (mode.id === ACCOUNT_EMAIL_DEDUP_MODE.id) {
+    const account = String(v.account || '').trim()
+    const email = String(v.email || '').trim()
+    return account || email ? account + '\u0000' + email : null
+  }
   const joined = mode.keys.map((k) => v[k] || '').join('\u0000')
   return /\S/.test(joined.replace(/\u0000/g, '')) ? joined : 'RAW:' + (rec.raw || '')
 }
@@ -181,12 +193,14 @@ export function scanDuplicates(records, modeId) {
   const firsts = []
   records.forEach((rec) => {
     const key = dedupKey(rec, modeId)
+    if (key === null) { firsts.push(true); return }
     if (counts[key] === undefined) { counts[key] = 0; keys.push(key) }
     counts[key]++
     firsts.push(counts[key] === 1)
   })
   const flags = firsts.map((isFirst, idx) => {
     const key = dedupKey(records[idx], modeId)
+    if (key === null) return { dup: false, inGroup: false, keeper: false }
     return { dup: !isFirst, inGroup: counts[key] > 1, keeper: isFirst }
   })
   return {
@@ -240,15 +254,18 @@ export function saveRecords(records) {
   }
 }
 
-export function appendRecords(records, parsed, manual) {
+export function appendRecords(records, parsed, manual, modeId) {
   const seen = {}
-  records.forEach((r) => { seen[dedupKey(r)] = true })
+  records.forEach((r) => {
+    const key = dedupKey(r, modeId)
+    if (key !== null) seen[key] = true
+  })
   let added = 0
   let dup = 0
   parsed.forEach((r) => {
-    const key = dedupKey(r)
-    if (seen[key]) { dup++; return }
-    seen[key] = true
+    const key = dedupKey(r, modeId)
+    if (key !== null && seen[key]) { dup++; return }
+    if (key !== null) seen[key] = true
     r.addedAt = new Date().toISOString()
     if (manual) {
       FIELDS.forEach((f) => {
@@ -276,8 +293,8 @@ export function fmtTime(iso) {
 const ALIAS = {
   '手机编号': 'deviceId', '设备编号': 'deviceId', '手机': 'deviceId',
   'ip': 'ip', 'ip地址': 'ip',
-  '账号': 'account', '密码': 'password',
-  '邮箱账号': 'email', '邮箱': 'email',
+  '账号': 'account', '帐号': 'account', '用户名': 'account', '密码': 'password',
+  '邮箱账号': 'email', '邮箱帐号': 'email', '邮箱账户': 'email', '电子邮箱账号': 'email', '邮箱': 'email',
   '邮箱密码': 'emailPassword',
   '邮箱解码链接': 'decodeUrl', '解码链接': 'decodeUrl', '链接': 'decodeUrl',
   '地区': 'region',
@@ -337,7 +354,7 @@ export function parseImport(text) {
   const tmp = {}
   let hits = 0
   rows[0].forEach((cell, idx) => {
-    const key = HEADER_MAP[String(cell).replace(/^\ufeff/, '').trim().toLowerCase()]
+    const key = HEADER_MAP[String(cell).replace(/^\ufeff/, '').trim().normalize('NFKC').toLowerCase()]
     if (key && tmp[key] === undefined) { tmp[key] = idx; hits++ }
   })
   if (hits >= 2) { headerMap = tmp; start = 1 }
@@ -387,12 +404,12 @@ export function parseImport(text) {
   return { records: out, headerFound: !!headerMap, skipped }
 }
 
-export function importText(records, text) {
+export function importText(records, text, modeId) {
   const result = parseImport(text)
   if (!result.records.length) {
     return { added: 0, dup: 0, total: records.length, skipped: result.skipped, headerFound: result.headerFound, empty: true }
   }
-  const res = appendRecords(records, result.records)
+  const res = appendRecords(records, result.records, undefined, modeId)
   return { added: res.added, dup: res.dup, total: res.total, skipped: result.skipped, headerFound: result.headerFound, empty: false }
 }
 
@@ -507,7 +524,7 @@ export function parseXlsx(buffer) {
   let hits = 0
   if (rows.length) {
     rows[0].forEach((cell, idx) => {
-      const key = HEADER_MAP[String(cell == null ? '' : cell).trim().toLowerCase()]
+      const key = HEADER_MAP[String(cell == null ? '' : cell).trim().normalize('NFKC').toLowerCase()]
       if (key && tmp[key] === undefined) { tmp[key] = idx; hits++ }
     })
   }
@@ -555,12 +572,12 @@ export function parseXlsx(buffer) {
   return { records: out, headerFound: !!headerMap, skipped }
 }
 
-export function importXlsx(records, buffer) {
+export function importXlsx(records, buffer, modeId) {
   const result = parseXlsx(buffer)
   if (result.error) return { error: true, added: 0, dup: 0, total: records.length, skipped: 0, headerFound: false, empty: true }
   if (!result.records.length) {
     return { added: 0, dup: 0, total: records.length, skipped: result.skipped, headerFound: result.headerFound, empty: true }
   }
-  const res = appendRecords(records, result.records)
+  const res = appendRecords(records, result.records, undefined, modeId)
   return { added: res.added, dup: res.dup, total: res.total, skipped: result.skipped, headerFound: result.headerFound, empty: false }
 }
